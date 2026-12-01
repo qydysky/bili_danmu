@@ -88,8 +88,11 @@ func (t *PdDecoder) LoadBase64S(buf string) *PdDecoder {
 	return t.LoadBase64B(unsafe.S2B(buf))
 }
 func (t *PdDecoder) LoadBase64B(buf []byte) *PdDecoder {
-	if l := base64.StdEncoding.DecodedLen(len(buf)); cap(t.buf) < l {
-		t.buf = append(t.buf[:0], make([]byte, l)...)
+	l := base64.StdEncoding.DecodedLen(len(buf))
+	if cap(t.buf) < l {
+		t.buf = make([]byte, l)
+	} else {
+		t.buf = t.buf[:l]
 	}
 	n, _ := base64.StdEncoding.Decode(t.buf, buf)
 	return t.LoadBuf(t.buf[:n])
@@ -97,6 +100,7 @@ func (t *PdDecoder) LoadBase64B(buf []byte) *PdDecoder {
 func (t *PdDecoder) LoadBuf(buf []byte) *PdDecoder {
 	t.buf = buf
 	t.pos = 0
+	t.endOfPd = 0
 	clear(t.pdM)
 	return t
 }
@@ -181,24 +185,26 @@ func (t *PdDecoder) UnmarshalRaw(v any) error {
 func setFunc(pd *Pd, rv reflect.Value) error {
 	switch rv.Kind() {
 	case reflect.Struct:
-		if e := pd.Child().UnmarshalRaw(rv.Addr()); e != nil {
+		c := pd.Child()
+		if c == nil {
+			return nil
+		}
+		return c.UnmarshalRaw(rv.Addr())
+	case reflect.Slice:
+		if rv.Type().Elem().Kind() == reflect.Uint8 {
+			rv.SetBytes(pd.Bytes())
+			return nil
+		}
+		rvv := reflect.New(rv.Type().Elem()).Elem()
+		if e := setFunc(pd, rvv); e != nil {
 			return e
 		}
-	case reflect.Slice:
-		switch rv.Type().Elem().Kind() {
-		case reflect.Uint8:
-			rv.SetBytes(pd.Bytes())
-		default:
-			rvv := reflect.New(rv.Type().Elem()).Elem()
-			setFunc(pd, rvv)
-			rvv = reflect.Append(rv, rvv)
-			rv.Set(rvv)
-		}
+		rv.Set(reflect.Append(rv, rvv))
 	case reflect.String:
 		rv.SetString(unsafe.B2S(pd.Bytes()))
-	case reflect.Int, reflect.Int32, reflect.Int64:
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		rv.SetInt(int64(pd.Uint64()))
-	case reflect.Uint, reflect.Uint32, reflect.Uint64:
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		rv.SetUint(pd.Uint64())
 	case reflect.Bool:
 		rv.SetBool(pd.Bool())
@@ -228,11 +234,15 @@ func (t *PdDecoder) Range() iter.Seq[*Pd] {
 	return func(yield func(*Pd) bool) {
 		pd := &Pd{p: t}
 		for t.pos < len(t.buf) {
+			before := t.pos
 			pd = t.next(pd)
 			if !yield(pd) {
 				break
 			}
 			if !pd.dealed {
+				t.skipType(pd.ty)
+			} else if t.pos == before {
+				// 兜底：消费者已标记dealed却未推进指针，强制跳过以免死循环
 				t.skipType(pd.ty)
 			}
 		}
@@ -252,7 +262,9 @@ func (t *PdDecoder) skipType(ty uint32) {
 	case 1:
 		t.pos += 8
 	case 2:
-		t.pos = t.endOfPd
+		if end := t.end(); end > t.pos {
+			t.pos = end
+		}
 	case 5:
 		t.pos += 4
 	default:
@@ -260,66 +272,78 @@ func (t *PdDecoder) skipType(ty uint32) {
 }
 
 func (t *PdDecoder) uint32() (r uint32) {
-	for s := 0; s < 32 && t.pos < len(t.buf); {
-		if s < 28 {
-			r |= uint32(t.buf[t.pos]&0b01111111) << s
-			s += 7
-		} else {
-			r |= uint32(t.buf[t.pos]&0b1111) << s
-			s += 4
-		}
-		if t.buf[t.pos]&0b10000000 == 0x00 {
-			s = 32
-		}
+	for s := 0; t.pos < len(t.buf); s += 7 {
+		b := t.buf[t.pos]
 		t.pos += 1
+		if s < 32 {
+			r |= uint32(b&0b01111111) << s
+		}
+		// 超出32位的部分仍继续消费，保证pos与varint边界一致
+		if b&0b10000000 == 0x00 {
+			break
+		}
 	}
 	return
 }
 
 func (t *PdDecoder) uint64() (r uint64) {
-	for s := 0; s < 64 && t.pos < len(t.buf); {
-		if s < 60 {
-			r |= uint64(t.buf[t.pos]&0b01111111) << s
-			s += 7
-		} else {
-			r |= uint64(t.buf[t.pos]&0b1111) << s
-			s += 4
-		}
-		if t.buf[t.pos]&0b10000000 == 0x00 {
-			s = 64
-		}
+	for s := 0; t.pos < len(t.buf); s += 7 {
+		b := t.buf[t.pos]
 		t.pos += 1
+		if s < 64 {
+			r |= uint64(b&0b01111111) << s
+		}
+		if b&0b10000000 == 0x00 {
+			break
+		}
 	}
 	return
 }
 
 func (t *PdDecoder) float32() (r float32) {
+	if t.pos+4 > len(t.buf) {
+		t.pos = len(t.buf)
+		return
+	}
 	r = math.Float32frombits(binary.LittleEndian.Uint32(t.buf[t.pos : t.pos+4]))
 	t.pos += 4
 	return
 }
 
 func (t *PdDecoder) float64() (r float64) {
+	if t.pos+8 > len(t.buf) {
+		t.pos = len(t.buf)
+		return
+	}
 	r = math.Float64frombits(binary.LittleEndian.Uint64(t.buf[t.pos : t.pos+8]))
 	t.pos += 8
 	return
 }
 
+func (t *PdDecoder) end() int {
+	if t.endOfPd > len(t.buf) {
+		return len(t.buf)
+	}
+	return t.endOfPd
+}
+
 func (t *PdDecoder) bytes() (r []byte) {
-	if t.pos >= len(t.buf) {
+	end := t.end()
+	if t.pos >= end {
 		return
 	}
-	r = t.buf[t.pos:t.endOfPd]
-	t.pos = t.endOfPd
+	r = t.buf[t.pos:end]
+	t.pos = end
 	return
 }
 
 func (t *PdDecoder) child() *PdDecoder {
-	if t.pos >= len(t.buf) {
-		return nil
+	end := t.end()
+	if t.pos >= end {
+		return NewPdDecoder()
 	}
-	p := NewPdDecoder().LoadBuf(t.buf[t.pos:t.endOfPd])
-	t.pos = t.endOfPd
+	p := NewPdDecoder().LoadBuf(t.buf[t.pos:end])
+	t.pos = end
 	return p
 }
 
@@ -329,7 +353,7 @@ func (t *PdDecoder) next(prePd *Pd) (pd *Pd) {
 	if t.pos >= t.endOfPd {
 		pd.ty = t.uint32()
 		if WireType(pd.ty) == 2 {
-			t.endOfPd = int(t.uint32()) + t.pos
+			t.endOfPd = int(min(uint64(t.pos)+uint64(t.uint32()), uint64(len(t.buf))))
 		}
 	}
 	return

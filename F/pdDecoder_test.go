@@ -295,3 +295,122 @@ func Test_Float(t *testing.T) {
 	raw := []byte{24, 45, 68, 84, 251, 33, 9, 64}
 	t.Log(math.Float64frombits(binary.LittleEndian.Uint64(raw)))
 }
+
+// 回归：同一 decoder 复用多次 Unmarshal，第二次起仍应正确解析
+// 覆盖 LoadBuf 未重置 endOfPd 的缺陷
+func TestReuseDecoder(t *testing.T) {
+	base64S := `CMCi88gCEhLliKvmrbvlnKjngavmmJ/kuIoiAgMBKAEwxdMFOMPRj8MGQOO56dq2NEooCPZlEBYaBeW4hVBpIMuoaSjLqGkwkrvKAjjLqGlAAWDF0wVoqoLsF2IAeIaW3o3Zo4mnGJoBALIB0wEIwKLzyAISYQoS5Yir5q275Zyo54Gr5pif5LiKEktodHRwczovL2kwLmhkc2xiLmNvbS9iZnMvZmFjZS9kODM4ZjZkYTVkZDE4NTdhYWU3NzkzYTIwM2ZmNTdlYTkwYjNlMGUwLndlYnAaYgoF5biFUGkQFhjLqGkgkrvKAijLqGkwy6hpOPoNSAFQ9mVgqoLsF3oJIzQzQjNFM0NDggEJIzQzQjNFM0NDigEJIzVGQzdGNEZGkgEJI0ZGRkZGRkZGmgEJIzAwMzA4Qzk5IgIIGjIAugEA`
+	type S struct {
+		MsgType int    `pd:"5"`
+		Uname   string `pd:"2"`
+	}
+	d := NewPdDecoder()
+	for i := 0; i < 3; i++ {
+		ss := S{}
+		if e := d.UnmarshalBase64S(base64S, &ss); e != nil {
+			t.Fatal(i, e)
+		}
+		if ss.MsgType != 1 || ss.Uname != "别死在火星上" {
+			t.Fatalf("round %d: %+v", i, ss)
+		}
+	}
+}
+
+// 回归：复用 decoder 时第二次 base64 解码长度更大，不应越界 panic
+// 覆盖 LoadBase64B 未修正切片长度的缺陷
+func TestLoadBase64BReuse(t *testing.T) {
+	d := NewPdDecoder()
+	if e := d.UnmarshalBase64B([]byte("AQIDBA=="), &struct{}{}); e != nil {
+		t.Fatal(e)
+	}
+	// 解码后 5 字节，大于上一轮实际长度 4 但不超过其容量
+	if e := d.UnmarshalBase64B([]byte("AQIDBAU="), &struct{}{}); e != nil {
+		t.Fatal(e)
+	}
+}
+
+// 回归：畸形/截断的长度字段不应 panic
+// 覆盖 bytes/child 越界与 next 未 clamp 的缺陷
+func TestMalformedLength(t *testing.T) {
+	raw := []byte{0x0a, 0xff, 0x01, 'a', 'b'} // field1 length=255 但数据不足
+	type S struct {
+		A string `pd:"1"`
+		B int    `pd:"2"`
+	}
+	ss := S{}
+	if e := NewPdDecoder().Unmarshal(raw, &ss); e != nil {
+		t.Fatal(e)
+	}
+	if ss.A != "ab" {
+		t.Fatalf("A=%q", ss.A)
+	}
+}
+
+// 回归：10 字节 varint 编码的负数，Uint32 读取后应完整消费，不破坏后续字段
+// 覆盖 uint32 对超长 varint 只消费 5 字节的缺陷
+func TestVarint64Consume(t *testing.T) {
+	raw := []byte{
+		0x08,
+		0xfd, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, // field1 = -3 (64bit varint)
+		0x12, 0x02, 'o', 'k', // field2 = "ok"
+	}
+	var (
+		f1 uint32
+		f2 string
+	)
+	for pd := range NewPdDecoder().LoadBuf(raw).Range() {
+		switch pd.Type() {
+		case 1:
+			f1 = pd.Uint32()
+		case 2:
+			f2 = pd.String()
+		}
+	}
+	if f1 != 0xFFFFFFFD {
+		t.Fatalf("f1=%x", f1)
+	}
+	if f2 != "ok" {
+		t.Fatalf("f2=%q", f2)
+	}
+}
+
+// 回归：空子消息（长度0）不应 panic，且后续字段正常
+// 覆盖 child 返回 nil 的解引用缺陷
+func TestEmptyChild(t *testing.T) {
+	raw := []byte{0x0a, 0x00, 0x10, 0x05} // field1 = empty msg, field2 = 5
+	type Sub struct {
+		X int `pd:"1"`
+	}
+	type S struct {
+		A Sub `pd:"1"`
+		B int `pd:"2"`
+	}
+	ss := S{}
+	if e := NewPdDecoder().Unmarshal(raw, &ss); e != nil {
+		t.Fatal(e)
+	}
+	if ss.A.X != 0 || ss.B != 5 {
+		t.Fatalf("%+v", ss)
+	}
+}
+
+// 回归：非 packed 的 repeated message 应累积为多个元素
+func TestRepeatedMessage(t *testing.T) {
+	raw := []byte{
+		0x0a, 0x02, 0x08, 0x07,
+		0x0a, 0x02, 0x08, 0x09,
+	}
+	type Sub struct {
+		X int `pd:"1"`
+	}
+	type S struct {
+		A []Sub `pd:"1"`
+	}
+	ss := S{}
+	if e := NewPdDecoder().Unmarshal(raw, &ss); e != nil {
+		t.Fatal(e)
+	}
+	if len(ss.A) != 2 || ss.A[0].X != 7 || ss.A[1].X != 9 {
+		t.Fatalf("%+v", ss)
+	}
+}
