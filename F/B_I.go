@@ -40,39 +40,24 @@ func Itob16(v int16) []byte {
 
 // Depercated: use Btoiv2
 func Btoi(b []byte, offset int, size int) int64 {
-	if size > 8 {
-		panic("最大8位")
-	}
-
-	bu := make([]byte, 8)
-	l := len(b) - offset
-	if l > size {
-		l = size
-	}
-	for i := 0; i < size && i < l; i++ {
-		bu[i+8-size] = b[offset+i]
-	}
-
-	//binary.BigEndian.Uint64
-	return int64(uint64(bu[7]) | uint64(bu[6])<<8 | uint64(bu[5])<<16 | uint64(bu[4])<<24 |
-		uint64(bu[3])<<32 | uint64(bu[2])<<40 | uint64(bu[1])<<48 | uint64(bu[0])<<56)
+	return Btoiv2(b, offset, size)
 }
 
 func Btoiv2(b []byte, offset int, size int) (r int64) {
 	if size > 8 || size < 0 {
 		panic("wrong size")
 	}
+	if offset > len(b) || offset < 0 {
+		return 0
+	}
 	b = b[offset:min(offset+8, len(b))]
-	size = 8 - size
+	shift := 8 - min(size, len(b)) + 1
 	//binary.BigEndian.Uint64
-	for i := 8; i > 0; i-- {
-		if i-1-size < 0 {
-			break
-		}
+	for i := 8; i >= shift; i-- {
 		if len(b) >= i {
-			r |= int64(b[len(b)-i]) << (8 * (i - 1 - size))
+			r |= int64(b[len(b)-i]) << (8 * (i - shift))
 		} else {
-			size -= 1
+			shift -= 1
 		}
 	}
 	return r
@@ -80,22 +65,14 @@ func Btoiv2(b []byte, offset int, size int) (r int64) {
 
 // Depercated: use Btoui32v2
 func Btoui32(b []byte, offset int) uint32 {
-	s := 4
-	bu := make([]byte, s)
-	l := len(b) - offset
-	if l > s {
-		l = s
-	}
-	for i := 0; i < s && i < l; i++ {
-		bu[i+s-l] = b[offset+i]
-	}
-
-	//binary.BigEndian.Uint32
-	return uint32(bu[3]) | uint32(bu[2])<<8 | uint32(bu[1])<<16 | uint32(bu[0])<<24
+	return Btoui32v2(b, offset)
 }
 
 // 当len(b)<4时， 将在左侧补0; >4时，从左向右读4位后面忽略
 func Btoui32v2(b []byte, offset int) (r uint32) {
+	if offset > len(b) || offset < 0 {
+		return 0
+	}
 	b = b[offset:min(offset+4, len(b))]
 	//binary.BigEndian.Uint32
 	for i := 4; i > 0; i-- {
@@ -124,6 +101,9 @@ func Btoui32v2(b []byte, offset int) (r uint32) {
 
 // 当len(b)<4时， 将在左侧补0; >4时，从左向右读4位后面忽略
 func Btoi32v2(b []byte, offset int) (r int32) {
+	if offset > len(b) || offset < 0 {
+		return 0
+	}
 	b = b[offset:min(offset+4, len(b))]
 	//binary.BigEndian.Uint32
 	for i := 4; i > 0; i-- {
@@ -134,23 +114,24 @@ func Btoi32v2(b []byte, offset int) (r int32) {
 	return r
 }
 
-func Btoui16(b []byte, offset int) uint16 {
-	s := 2
-	bu := make([]byte, s)
-	l := len(b) - offset
-	if l > s {
-		l = s
+func Btoui16(b []byte, offset int) (r uint16) {
+	if offset > len(b) || offset < 0 {
+		return 0
 	}
-	for i := 0; i < s && i < l; i++ {
-		bu[i+s-l] = b[offset+i]
+	b = b[offset:min(offset+2, len(b))]
+	for i := 2; i > 0; i-- {
+		if len(b) >= i {
+			r |= uint16(b[len(b)-i]) << (8 * (i - 1))
+		}
 	}
-
-	//binary.BigEndian.Uint16
-	return uint16(bu[1]) | uint16(bu[0])<<8
+	return r
 }
 
 // 当len(b)<2时， 将在左侧补0; >2时，从左向右读4位后面忽略
 func Btoi16v2(b []byte, offset int) (r int16) {
+	if offset > len(b) || offset < 0 {
+		return 0
+	}
 	b = b[offset:min(offset+2, len(b))]
 	//binary.BigEndian.Uint32
 	for i := 2; i > 0; i-- {
@@ -179,19 +160,7 @@ func Btoi16v2(b []byte, offset int) (r int16) {
 
 // Depercated: use Btoi64v2
 func Btoi64(b []byte, offset int) int64 {
-	s := 8
-	bu := make([]byte, s)
-	l := len(b) - offset
-	if l > s {
-		l = s
-	}
-	for i := 0; i < s && i < l; i++ {
-		bu[i+s-l] = b[offset+i]
-	}
-
-	//binary.BigEndian.Uint64
-	return int64(uint64(bu[7]) | uint64(bu[6])<<8 | uint64(bu[5])<<16 | uint64(bu[4])<<24 |
-		uint64(bu[3])<<32 | uint64(bu[2])<<40 | uint64(bu[1])<<48 | uint64(bu[0])<<56)
+	return Btoi64v2(b, offset)
 }
 
 func Btoi64v2(b []byte, offset int) int64 {
