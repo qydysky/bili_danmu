@@ -74,6 +74,7 @@ func Send_pm(uid int, msg string) error {
 			`Cookie`:          c.C.GenReqCookie(),
 		},
 	}); e != nil {
+		req.Fin()
 		log.E(e)
 		return e
 	}
@@ -83,9 +84,11 @@ func Send_pm(uid int, msg string) error {
 	}{}
 
 	if e := req.ResponUnmarshal(json.Unmarshal, &J); e != nil {
+		req.Fin()
 		log.E(e)
 		return e
 	}
+	req.Fin()
 
 	log.I(`发送私信给`, uid, `:`, msg)
 	return nil

@@ -132,6 +132,7 @@ func Danmu_s2(data map[string]string) error {
 		},
 	})
 	if err != nil {
+		r.Fin()
 		l.E(err)
 		return err
 	}
@@ -142,9 +143,11 @@ func Danmu_s2(data map[string]string) error {
 	}
 
 	if e := r.ResponUnmarshal(json.Unmarshal, &res); e != nil {
+		r.Fin()
 		l.E(e)
 		return e
 	}
+	r.Fin()
 
 	if res.Code != 0 {
 		l.E(`产生错误：`, res.Code, res.Message)
