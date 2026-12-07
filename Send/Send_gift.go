@@ -81,7 +81,6 @@ func Send_gift(common *c.Common, gift_id, bag_id, gift_num int) {
 				`Cookie`:          common.GenReqCookie(),
 			},
 		}); e != nil {
-			req.Fin()
 			log.E(e)
 			return
 		}
@@ -89,11 +88,9 @@ func Send_gift(common *c.Common, gift_id, bag_id, gift_num int) {
 		var res J.SendBag
 
 		if e := req.ResponUnmarshal(json.Unmarshal, &res); e != nil {
-			req.Fin()
 			log.E(e)
 			return
 		}
-		req.Fin()
 
 		if res.Code != 0 {
 			log.W(res.Message)

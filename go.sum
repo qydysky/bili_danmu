@@ -41,12 +41,12 @@ github.com/ncruces/go-strftime v1.0.0/go.mod h1:Fwc5htZGVVkseilnfgOVb9mKy6w1naJm
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 h1:Jamvg5psRIccs7FGNTlIRMkT8wgtp5eCXdBlqhYGL6U=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/qydysky/biliApi v0.0.0-20261207192356-607cf6f10a44 h1:K9YO4waKhckT9bW6k4k8uBMqNMbsu4faSBrE0iX8Dec=
-github.com/qydysky/biliApi v0.0.0-20261207192356-607cf6f10a44/go.mod h1:LCKdd3Zw7RaUzqHHKS3mPMn6EJF5o+hoyEm261bKBcg=
+github.com/qydysky/biliApi v0.0.0-20261207204244-e7ce835dc91c h1:04CrLce2IpyD9a6+pbivQbNWZyk8h48NTj+sL4l1qhY=
+github.com/qydysky/biliApi v0.0.0-20261207204244-e7ce835dc91c/go.mod h1:zDmSX1I2hLtQhi5wHvUJ0dlmvy+iEWwL/e2wYI3cs+E=
 github.com/qydysky/brotli v0.0.0-20250531004300-54adcf96cc4a h1:OSIFTKGKsOLYycboWvW/1EvgPMinwtm2/IH+TE/zYrc=
 github.com/qydysky/brotli v0.0.0-20250531004300-54adcf96cc4a/go.mod h1:cI8/gy/wjy2Eb+p2IUj2ZuDnC8R5Vrx3O0VMPvMvphA=
-github.com/qydysky/part v0.28.20261207184805 h1:x3hlUIUg5zvZIZptCocjPlhbQ0IgDITOCIouFynExc8=
-github.com/qydysky/part v0.28.20261207184805/go.mod h1:aIA7pusd3UZ9lWuhJYdJQlM4ur8ikmmvNLf29gx4Qig=
+github.com/qydysky/part v0.28.20261207203951 h1:Fpjpzg1LT1+aJk6DJIPXRae1Ggn4ouvNtDcYu5jB/iU=
+github.com/qydysky/part v0.28.20261207203951/go.mod h1:aIA7pusd3UZ9lWuhJYdJQlM4ur8ikmmvNLf29gx4Qig=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
 github.com/shirou/gopsutil v3.21.11+incompatible h1:+1+c1VGhc88SSonWP6foOcLhvnKlUeu/erjjvaPEYiI=
