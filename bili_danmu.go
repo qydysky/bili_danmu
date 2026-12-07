@@ -47,7 +47,7 @@ func Start(rootCtx context.Context) {
 	mainCtx, mainDone := pctx.WithWait(context.Background(), 0, time.Minute)
 	defer func() {
 		danmulog.I(fmt.Sprintf("等待%v协程结束", time.Minute))
-		if e := mainDone(); errors.Is(e, pctx.ErrWaitTo) {
+		if e := mainDone(); pctx.ErrWaitTo.M.InAction(e) {
 			danmulog.W(`等待退出超时`)
 		} else {
 			danmulog.I("结束")
