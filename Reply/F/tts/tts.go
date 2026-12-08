@@ -279,10 +279,8 @@ func (t *tts) baidu(msg string) error {
 		Proxy:              c.C.Proxy,
 		DisableSystemProxy: c.C.DisableSystemProxy,
 	}); err != nil {
-		req.Fin()
 		return err
 	}
-	req.Fin()
 	t.play()
 	return nil
 }
@@ -318,18 +316,15 @@ func (t *tts) youdao(msg string) error {
 		Proxy:              c.C.Proxy,
 		DisableSystemProxy: c.C.DisableSystemProxy,
 	}); err != nil {
-		req.Fin()
 		return err
 	}
 	if req.ResHeader().Get(`Content-type`) == `application/json` {
-		req.Fin()
 		return req.Response(func(r *http.Response) error {
 			return req.Respon(func(b []byte) error {
 				return errors.New(`错误 ` + r.Status + string(b))
 			})
 		})
 	}
-	req.Fin()
 	t.play()
 	return nil
 }

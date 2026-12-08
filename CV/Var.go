@@ -447,15 +447,6 @@ func (t *Common) Init() *Common {
 			New: func() *reqf.Req {
 				return reqf.New()
 			},
-			InUse: func(r *reqf.Req) bool {
-				return r.IsLive()
-			},
-			Reuse: func(r *reqf.Req) *reqf.Req {
-				return r
-			},
-			Pool: func(r *reqf.Req) *reqf.Req {
-				return r
-			},
 		},
 		100,
 	)
@@ -568,13 +559,11 @@ func (t *Common) Init() *Common {
 						rval.Url = fmt.Sprintf("http://[%s]:%s%s", ip.String(), port, stopPath)
 					}
 					err := r.Reqf(rval)
-					r.Fin()
 					if err == nil {
 						rval.Method = http.MethodGet
 						for i := int(waitStop); i > 0; i-- {
 							fmt.Printf("\r停止服务: %s %3ds", rval.Url, i)
 							_ = r.Reqf(rval)
-							r.Fin()
 							if conn, err := net.Dial("tcp", serUrl.Host); err != nil {
 								stopPath = ""
 								break
@@ -877,7 +866,6 @@ func (t *Common) loadConf(customConf string) error {
 			//从网址读取
 			req := t.ReqPool.Get()
 			defer t.ReqPool.Put(req)
-			defer req.Fin()
 			if e := req.Reqf(reqf.Rval{
 				Url:                customConf,
 				Proxy:              t.Proxy,

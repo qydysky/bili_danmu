@@ -190,7 +190,6 @@ func (link *m4s_link_item) download(reqPool *pool.Buf[reqf.Req], reqConfig reqf.
 
 	_ = r.Reqf(reqConfig)
 	if _, e := link.data.ReadFrom(raw); e != nil {
-		r.Fin()
 		if !errors.Is(e, io.EOF) {
 			link.status = 3 // 设置切片状态为下载失败
 			link.err = e
@@ -198,12 +197,10 @@ func (link *m4s_link_item) download(reqPool *pool.Buf[reqf.Req], reqConfig reqf.
 		}
 	}
 	if e := r.Wait(); e != nil && !errors.Is(e, io.EOF) {
-		r.Fin()
 		link.status = 3 // 设置切片状态为下载失败
 		link.err = e
 		return e
 	} else {
-		r.Fin()
 		if int64(reqConfig.Timeout) < r.UsedTime.Milliseconds()+3000 {
 			err = ActFmp4Download.CareTO.WithInfo(fmt.Sprintf("fmp4切片下载超时s(%d)或许应该大于%d", reqConfig.Timeout/1000, (r.UsedTime.Milliseconds()+4000)/1000))
 		}
@@ -451,24 +448,20 @@ func (t *M4SStream) fetchCheckStream(reset bool) error {
 			Timeout:          5 * 1000,
 			JustResponseCode: true,
 		}); e != nil {
-			r.Fin()
 			l.W(F.ParseHost(v.Url), pe.ErrorFormat(e, pe.ErrActionInLineFunc))
 			v.DisableAuto()
 			continue
 		}
 
 		if r.Wait() != nil {
-			r.Fin()
 			l.W(`live响应错误`, F.ParseHost(v.Url))
 			v.DisableAuto()
 			continue
 		} else if r.ResStatusCode()&200 != 200 {
-			r.Fin()
 			l.W(`live响应错误`, F.ParseHost(v.Url), r.ResStatusCode())
 			v.DisableAuto()
 			continue
 		}
-		r.Fin()
 		if v.Valid() {
 			// 显示使用流服务器
 			l.I(`使用流服务器`, F.ParseHost(v.Url))
@@ -532,7 +525,6 @@ func (t *M4SStream) fetchParseM3U8(lastM4s *m4s_link_item, fmp4ListUpdateTo, fmp
 		}
 
 		if err := r.Reqf(rval); err != nil {
-			r.Fin()
 			v.DisableAuto()
 			l.WF("服务器 %s 发生故障 %s", F.ParseHost(v.Url), pe.ErrorFormat(err, pe.ErrActionInLineFunc))
 			e = pe.Join(e, ActM3U8.Get)
@@ -543,7 +535,6 @@ func (t *M4SStream) fetchParseM3U8(lastM4s *m4s_link_item, fmp4ListUpdateTo, fmp
 		}
 
 		if r.ResStatusCode() == http.StatusNotModified {
-			r.Fin()
 			l.T(`hls未更改`)
 			e = nil
 			return
@@ -586,7 +577,6 @@ func (t *M4SStream) fetchParseM3U8(lastM4s *m4s_link_item, fmp4ListUpdateTo, fmp
 			})
 			return
 		}); err != nil {
-			r.Fin()
 			var isErrRedirect bool
 			replyFunc.ParseM3u8.Run2(func(pmi replyFunc.ParseM3u8I) {
 				isErrRedirect = pmi.IsErrRedirect(err)
@@ -607,7 +597,6 @@ func (t *M4SStream) fetchParseM3U8(lastM4s *m4s_link_item, fmp4ListUpdateTo, fmp
 			}
 			continue
 		}
-		r.Fin()
 
 		if len(m4s_links) == 0 {
 			if lastM4s != nil &&
@@ -873,11 +862,9 @@ func (t *M4SStream) saveStreamFlv() (e error) {
 				`Cookie`:          t.common.GenReqCookie(),
 			},
 		}); e != nil && reqf.IsTimeout(e) {
-			r.Fin()
 			v.DisableAuto()
 			continue
 		}
-		r.Fin()
 
 		// flv获取
 		var wg sync.WaitGroup
@@ -1037,7 +1024,6 @@ func (t *M4SStream) saveStreamFlv() (e error) {
 				},
 			})
 			if err := r.Wait(); err != nil {
-				r.Fin()
 				if errors.Is(err, io.EOF) {
 					t.logg().I(`flv下载结束`, F.ParseHost(surl.String()))
 				} else if reqf.IsCancel(err) {
@@ -1049,7 +1035,6 @@ func (t *M4SStream) saveStreamFlv() (e error) {
 					t.logg().E(`flv下载失败:`, F.ParseHost(surl.String()), err)
 				}
 			}
-			r.Fin()
 			if err := errCtx.Get(); err != nil {
 				t.logg().E(`flv处理错误`, F.ParseHost(surl.String()), err)
 				e = errors.Join(e, err)

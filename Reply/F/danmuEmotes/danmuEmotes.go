@@ -104,7 +104,6 @@ func (t *danmuEmotes) SaveEmote(ctx context.Context, ptr struct {
 					}); e != nil {
 						ptr.Logg.E(`表情下载失败`, pe.ErrorFormat(e, pe.ErrActionInLineFunc))
 					}
-					req.Fin()
 				}()
 			}
 		}
@@ -155,7 +154,6 @@ func (t *danmuEmotes) SaveEmote(ctx context.Context, ptr struct {
 							}); e != nil {
 								ptr.Logg.E(e)
 							}
-							req.Fin()
 						}()
 					}
 				}
