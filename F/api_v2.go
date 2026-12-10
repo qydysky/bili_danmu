@@ -199,6 +199,7 @@ func (t *GetFuncV2) getCookie() (missKey string, err error) {
 			if biliApi.IsLogin() {
 				if e, res := biliApi.GetNav(); e != nil {
 					apilog.E(e)
+					return
 				} else if res.IsLogin {
 					// uid
 					if e, uid := biliApi.GetCookie(`DedeUserID`); e == nil { //cookie中无DedeUserID
@@ -366,6 +367,7 @@ func (t *GetFuncV2) getCookieNoBlock() (missKey string, err error) {
 			if biliApi.IsLogin() {
 				if e, res := biliApi.GetNav(); e != nil {
 					apilog.E(e)
+					return
 				} else if res.IsLogin {
 					// uid
 					if e, uid := biliApi.GetCookie(`DedeUserID`); e == nil { //cookie中无DedeUserID
