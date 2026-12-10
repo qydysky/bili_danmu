@@ -216,63 +216,8 @@ func Start(rootCtx context.Context) {
 				continue
 			}
 
-			//获取cookie
-			F.Api.Get(c.C, `Cookie`)
-			//获取LIVE_BUVID
-			// F.Api.Get(c.C, `LIVE_BUVID`)
-			//兑换硬币
-			F.Api.Get(c.C, `Silver2Coin`)
 			// 获取房间实际id
 			F.Api.Get(c.C, `Roomid`)
-
-			//使用带tag的消息队列在功能间传递消息
-			var cancelfunc = c.C.Danmu_Main_mq.Pull_tags(func(fc *mq.Register) {
-				fc.Tag(`c.Rev_add`, func(rev struct { //收入
-					Roomid int
-					Rev    float64
-				}) (disable bool) {
-					common, ok := c.Commons.LoadV(c.C.Roomid).(*c.Common)
-					if ok {
-						common.Rev += rev.Rev
-						// 显示营收
-						replyFunc.Rev.Run2(func(ri replyFunc.RevI) {
-							ri.ShowRev(common.Roomid, common.Rev)
-						})
-					}
-					return
-				})
-				fc.Tag(`c.Renqi`, func(tmp struct { // 人气
-					Roomid int
-					Renqi  int
-				}) (disable bool) {
-					common, ok := c.Commons.LoadV(c.C.Roomid).(*c.Common)
-					if ok {
-						common.Renqi = tmp.Renqi
-					}
-					return
-				})
-				fc.Tag(`gtk_close`, func(_ struct{}) (disable bool) { // gtk close
-					c.C.Danmu_Main_mq.PushLockSign(`interrupt`)
-					return
-				})
-				fc.Tag(`pm`, func(tmp send.Pm_item) (disable bool) {
-					if e := send.Send_pm(tmp.Uid, tmp.Msg); e != nil {
-						danmulog.BaseAdd(`私信`).E(e)
-					}
-					return
-				})
-				fc.Tag(`new day`, func(_ struct{}) (disable bool) {
-					go func() {
-						//每日兑换硬币
-						F.Api.Get(c.C, `Silver2Coin`)
-						//附加功能 每日发送弹幕
-						reply.EntryDanmu(c.C)
-						//附加功能 自动发送即将过期礼物
-						reply.AutoSend_silver_gift(c.C)
-					}()
-					return
-				})
-			})
 
 			common, _ := c.CommonsLoadOrInit.LoadOrInitPThen(c.C.Roomid)(func(actual *c.Common, loaded bool) (*c.Common, bool) {
 				if loaded {
@@ -292,6 +237,54 @@ func Start(rootCtx context.Context) {
 					actual.Roomid = c.C.Roomid
 				}
 				return actual, loaded
+			})
+
+			//获取cookie
+			F.Api.Get(common, `Cookie`)
+			//兑换硬币
+			F.Api.Get(common, `Silver2Coin`)
+
+			//使用带tag的消息队列在功能间传递消息
+			var cancelfunc = c.C.Danmu_Main_mq.Pull_tags(func(fc *mq.Register) {
+				fc.Tag(`c.Rev_add`, func(rev struct { //收入
+					Roomid int
+					Rev    float64
+				}) (disable bool) {
+					common.Rev += rev.Rev
+					// 显示营收
+					replyFunc.Rev.Run2(func(ri replyFunc.RevI) {
+						ri.ShowRev(common.Roomid, common.Rev)
+					})
+					return
+				})
+				fc.Tag(`c.Renqi`, func(tmp struct { // 人气
+					Roomid int
+					Renqi  int
+				}) (disable bool) {
+					common.Renqi = tmp.Renqi
+					return
+				})
+				fc.Tag(`gtk_close`, func(_ struct{}) (disable bool) { // gtk close
+					c.C.Danmu_Main_mq.PushLockSign(`interrupt`)
+					return
+				})
+				fc.Tag(`pm`, func(tmp send.Pm_item) (disable bool) {
+					if e := send.Send_pm(common.Uid, tmp.Uid, tmp.Msg); e != nil {
+						danmulog.BaseAdd(`私信`).E(e)
+					}
+					return
+				})
+				fc.Tag(`new day`, func(_ struct{}) (disable bool) {
+					go func() {
+						//每日兑换硬币
+						F.Api.Get(common, `Silver2Coin`)
+						//附加功能 每日发送弹幕
+						reply.EntryDanmu(common)
+						//附加功能 自动发送即将过期礼物
+						reply.AutoSend_silver_gift(common)
+					}()
+					return
+				})
 			})
 
 			exitSign = entryRoom(ctx, danmulog.BaseAdd(common.Roomid), common)
@@ -332,8 +325,6 @@ func entryRoom(mainCtx context.Context, danmulog *plog.Log, common *c.Common) (e
 				}
 				//检查是否登录失效
 				F.Api.Get(common, `LoginCheck`)
-				//获取LIVE_BUVID
-				// F.Api.Get(common, `LIVE_BUVID`)
 				//附加功能 自动发送即将过期礼物
 				reply.AutoSend_silver_gift(common)
 				//获取热门榜
@@ -426,7 +417,7 @@ func entryRoom(mainCtx context.Context, danmulog *plog.Log, common *c.Common) (e
 		{
 			wsmsg.PushLock_tag(`send`, &ws.WsMsg{
 				Msg: func(f func([]byte) error) error {
-					return f(F.HelloGen(common.Roomid, common.Token))
+					return f(F.HelloGen(common.Uid, common.Roomid, common.Token))
 				},
 			})
 			waitCheckAuth, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -580,7 +571,6 @@ func entryRoom(mainCtx context.Context, danmulog *plog.Log, common *c.Common) (e
 					return
 				})
 				fc.TagSign(`changeLogin`, func(_ struct{}) bool { //登陆状态更新
-					// F.Api.Get(common, `Cookie`)
 					cuState, roomid := common.IsLogin(), common.Roomid
 					go replyFunc.RoomSignal.Run2(func(inter replyFunc.RoomSignalI) {
 						if e := inter.FiliterRoomId(c.C.K_v.LoadV(`指定房间回调`), roomid).LoginChange(cuState); e != nil {
