@@ -145,8 +145,17 @@ func (t *GetFuncV2) loginCheck() (missKey string, err error) {
 	if biliApi == nil {
 		return
 	}
-	if err, _ := biliApi.GetNav(); err != nil {
+	if err, res := biliApi.GetNav(); err != nil {
 		apilog.E(err)
+	} else if res.IsLogin {
+		// uid
+		if e, uid := biliApi.GetCookie(`DedeUserID`); e == nil { //cookie中无DedeUserID
+			if uid, e := strconv.Atoi(uid); e == nil {
+				t.common.Uid = uid
+			}
+		}
+		t.common.Login = true
+		apilog.I(`已登录`)
 	}
 	return
 }

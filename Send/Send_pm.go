@@ -24,14 +24,14 @@ type Pm_item struct {
 // 每5s一个令牌，最多等10秒
 var pm_limit = limit.New(1, "5s", "10s")
 
-func Send_pm(uid int, msg string) error {
+func Send_pm(cuUid, uid int, msg string) error {
 	if msg == `` || uid == 0 {
 		return errors.New(`msg == "" || uid == 0`)
 	}
 
 	log := c.C.Log.BaseAdd(`私信`)
 
-	switch c.C.Uid {
+	switch cuUid {
 	case uid:
 		log.W(`不能发送给自己`)
 		return errors.New(`不能发送给自己`)
@@ -49,7 +49,7 @@ func Send_pm(uid int, msg string) error {
 		return errors.New("TO")
 	}
 
-	var send_str = `msg[sender_uid]=` + strconv.Itoa(c.C.Uid) + `&msg[receiver_id]=` + strconv.Itoa(uid) + `&msg[receiver_type]=1&msg[msg_type]=1&msg[msg_status]=0&msg[content]={"content":"` + msg + `"}&msg[timestamp]=` + strconv.Itoa(int(sys.Sys().GetSTime())) + `&msg[new_face_version]=0&msg[dev_id]=` + strings.ToUpper(uuid.New().String()) + `&from_firework=0&build=0&mobi_app=web&csrf_token=` + csrf + `&csrf=` + csrf
+	var send_str = `msg[sender_uid]=` + strconv.Itoa(cuUid) + `&msg[receiver_id]=` + strconv.Itoa(uid) + `&msg[receiver_type]=1&msg[msg_type]=1&msg[msg_status]=0&msg[content]={"content":"` + msg + `"}&msg[timestamp]=` + strconv.Itoa(int(sys.Sys().GetSTime())) + `&msg[new_face_version]=0&msg[dev_id]=` + strings.ToUpper(uuid.New().String()) + `&from_firework=0&build=0&mobi_app=web&csrf_token=` + csrf + `&csrf=` + csrf
 
 	req := c.C.ReqPool.Get()
 	defer c.C.ReqPool.Put(req)

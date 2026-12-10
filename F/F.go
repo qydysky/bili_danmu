@@ -58,7 +58,7 @@ func HeadChe(head []byte) header {
 }
 
 // 认证生成与检查
-func HelloGen(roomid int, key string) []byte {
+func HelloGen(uid int, roomid int, key string) []byte {
 	flog := flog.BaseAdd("认证生成")
 
 	if roomid == 0 || key == "" {
@@ -66,7 +66,7 @@ func HelloGen(roomid int, key string) []byte {
 		return []byte("")
 	}
 
-	var obj = `{"uid":` + strconv.Itoa(c.C.Uid) +
+	var obj = `{"uid":` + strconv.Itoa(uid) +
 		`,"roomid":` + strconv.Itoa(roomid) +
 		`,"protover":` + strconv.Itoa(c.Protover)
 
