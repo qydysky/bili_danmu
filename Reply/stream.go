@@ -47,7 +47,7 @@ import (
 )
 
 const (
-	defaultStartCount uint = 3 //直播流接收n帧才保存,默认值
+	defaultStartCount uint64 = 3 //直播流接收n帧才保存,默认值
 )
 
 type M4SStream struct {
@@ -61,7 +61,7 @@ type M4SStream struct {
 	stream_msg           *msgq.MsgType[[]byte] //流数据消息 tag:data
 	streamPipe           *slice.Buf[byte]      //流数据消息
 	first_buf            []byte                //m4s起始块 or flv起始块
-	frameCount           uint                  //关键帧数量
+	frameCount           atomic.Uint64         //关键帧数量
 	boot_buf             []byte                //快速启动缓冲
 	boot_buf_locker      sync.RWMutex
 	m4s_pool             *pool.Buf[m4s_link_item] //切片pool
@@ -741,7 +741,7 @@ func (t *M4SStream) genSavepath(log *log.Log) (cupath string) {
 func (t *M4SStream) saveStream() (e error) {
 	// 清除初始值
 	t.first_buf = nil
-	t.frameCount = 0
+	t.frameCount.Store(0)
 	{
 		ul := t.streamPipe.GetLock()
 		ul.Clear()
@@ -767,17 +767,17 @@ func (t *M4SStream) saveStream() (e error) {
 		t.msg.PushLock_tag(`closefile`, t)
 
 		var startCount = defaultStartCount
-		if s, ok := t.common.K_v.LoadV("直播流接收n帧才保存").(float64); ok && s > 0 && uint(s) > startCount {
-			startCount = uint(s)
+		if s, ok := t.common.K_v.LoadV("直播流接收n帧才保存").(float64); ok && s > 0 && uint64(s) > startCount {
+			startCount = uint64(s)
 		}
 		// 确保能接收到第n个帧才开始录制
 		defer t.msg.Pull_tag_only(`keyFrame`, func(ms *M4SStream) (disable bool) {
-			if startCount <= t.frameCount {
+			if startCount <= t.frameCount.Load() {
 				ms.msg.Push_tag(`cut`, ms)
 				return true
 			}
 			f := t.streamPipe.GetRLock()
-			t.logg().TF("%d帧后开始录制,已缓存 %s", startCount-t.frameCount, humanize.Bytes(uint64(f.Size())))
+			t.logg().TF("%d帧后开始录制,已缓存 %s", startCount-t.frameCount.Load(), humanize.Bytes(uint64(f.Size())))
 			f.RUnlock()
 			return false
 		})()
@@ -989,7 +989,7 @@ func (t *M4SStream) saveStreamFlv() (e error) {
 								if t.config.save_to_file {
 									_, _ = t.streamPipe.Write(buf)
 								}
-								t.frameCount += 1
+								t.frameCount.Add(1)
 								keyframe.Reset()
 								t.msg.Push_tag(`keyFrame`, t)
 							}
@@ -1351,7 +1351,7 @@ func (t *M4SStream) saveStreamM4s() (e error) {
 				if t.config.save_to_file {
 					_, _ = t.streamPipe.Write(keyframeBuf)
 				}
-				t.frameCount += 1
+				t.frameCount.Add(1)
 				keyframe.Reset()
 				t.msg.Push_tag(`keyFrame`, t)
 			}
@@ -1490,7 +1490,7 @@ func (t *M4SStream) Start() bool {
 				ms.cutNum.Add(1)
 				l := ms.logg().BaseAdd("切片")
 				// 有时尚未初始化接收到新的cut信号，导致保存失败。可能在开播信号重复发出出现
-				if ms.frameCount < defaultStartCount {
+				if ms.frameCount.Load() < defaultStartCount {
 					l.I("尚未接收到帧、跳过")
 					return false
 				}
