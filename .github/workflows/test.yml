@@ -22,15 +22,15 @@ jobs:
       matrix:
         go: [ '1.27' ]
     steps:
-    - name: Set up Go${{ matrix.go }}
-      uses: actions/setup-go@v6
-      with:
-        go-version: ${{ matrix.go }}
-
     - name: Check out code
       uses: actions/checkout@v6
       with:
         lfs: true
+
+    - name: Set up Go${{ matrix.go }}
+      uses: actions/setup-go@v6
+      with:
+        go-version: ${{ matrix.go }}
 
     - name: Checkout LFS objects
       run: git lfs checkout
@@ -70,19 +70,18 @@ jobs:
       matrix:
         go: [ '1.27' ]
     steps:
-    - name: Set up Go${{ matrix.go }}
-      uses: actions/setup-go@v6
-      with:
-        go-version: ${{ matrix.go }}
-
     - name: Check out code
       uses: actions/checkout@v6
       with:
         lfs: true
 
+    - name: Set up Go${{ matrix.go }}
+      uses: actions/setup-go@v6
+      with:
+        go-version: ${{ matrix.go }}
+
     - name: Checkout LFS objects
       run: git lfs checkout
-
 
     - name: Build
       run: |
@@ -108,15 +107,15 @@ jobs:
       matrix:
         go: [ '1.27' ]
     steps:
-    - name: Set up Go${{ matrix.go }}
-      uses: actions/setup-go@v6
-      with:
-        go-version: ${{ matrix.go }}
-
     - name: Check out code
       uses: actions/checkout@v6
       with:
         lfs: true
+
+    - name: Set up Go${{ matrix.go }}
+      uses: actions/setup-go@v6
+      with:
+        go-version: ${{ matrix.go }}
 
     - name: Checkout LFS objects
       run: git lfs checkout
@@ -148,15 +147,15 @@ jobs:
       matrix:
         go: [ '1.27' ]
     steps:
-    - name: Set up Go${{ matrix.go }}
-      uses: actions/setup-go@v6
-      with:
-        go-version: ${{ matrix.go }}
-
     - name: Check out code
       uses: actions/checkout@v6
       with:
         lfs: true
+
+    - name: Set up Go${{ matrix.go }}
+      uses: actions/setup-go@v6
+      with:
+        go-version: ${{ matrix.go }}
 
     - name: Checkout LFS objects
       run: git lfs checkout
