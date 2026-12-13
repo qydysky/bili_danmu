@@ -296,6 +296,19 @@ func (t replyF) voice_join_status(s []byte) {
 	msglog.I(`连麦中:`, j.Data.UserName)
 }
 
+// 连麦语音转文字
+func (t replyF) universal_asr_text(s []byte) {
+	msglog := msglog.BaseAdd("连麦")
+	var j ws_msg.UNIVERSAL_ASR_TEXT
+	if e := json.Unmarshal(s, &j); e != nil {
+		msglog.E(e)
+		return
+	}
+	for _, v := range j.Data.Sentences {
+		msglog.I(j.Data.Uname, `:`, v.Text)
+	}
+}
+
 // 连麦等待
 func (t replyF) voice_join_room_count_info(s []byte) {
 	msglog := msglog.BaseAdd("连麦")

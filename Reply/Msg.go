@@ -17,6 +17,7 @@ var msglog = c.C.Log.Base(`Msg`)
 
 // Msg类型数据处理方法map
 var Msg_map = map[string]func(replyF, []byte){
+	`UNIVERSAL_ASR_TEXT`:                   replyF.universal_asr_text, // 连麦语音转文字
 	`GIFT_POPUP`:                           nil,
 	`LIVE_MULTI_VIEW_EVENT_CHANGE`:         nil,
 	`POPULARITY_CHANGE`:                    nil, //人气
