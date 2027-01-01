@@ -281,6 +281,9 @@ type PlayItem struct {
 	OnlinesPerMin []int          `json:"onlinesPerMin"` // 人数 // 自动从Live取
 	Lives         []PlayItemlive `json:"lives,omitempty"`
 	Cuts          []PlayCut      `json:"cuts,omitempty"`
+	St            string         `json:"st,omitempty"` // 本节目单的起始时间
+	actSt         time.Duration  `json:"-"`            // 本节目单的实际起始时间
+	Et            string         `json:"et,omitempty"` // 本节目单的终止时间
 }
 
 var (
@@ -330,9 +333,11 @@ func getLiveDir[T PlayItem | *PlayItem](pareDir string, playitems ...T) error {
 }
 
 type PlayItemlive struct {
-	LiveDir string `json:"liveDir"`
-	StartT  string `json:"startT,omitempty"` // 只有第一个设置
-	Dur     string `json:"dur,omitempty"`    // 只有最后一个设置
+	LiveDir   string        `json:"liveDir"`
+	StartT    string        `json:"startT,omitempty"` // 只有第一个设置
+	actStartT time.Duration `json:"-"`                // 只有第一个设置
+	Dur       string        `json:"dur,omitempty"`    // 只有最后一个设置
+	actDur    time.Duration `json:"-"`                // 只有最后一个设置
 
 	liveDirExp    *regexp.Regexp `json:"-"`
 	liveDirExpRes bool           `json:"-"`
@@ -541,7 +546,7 @@ func init() {
 										break
 									} else {
 										st, dur := func() (st, dur int) {
-											st, dur = int(parseDuration(live.StartT).Minutes()), int(parseDuration(live.Dur).Minutes())
+											st, dur = int(live.actStartT.Minutes()), int(live.actDur.Minutes())
 											if st < 0 {
 												st = 0
 											} else if st > len(points) {
@@ -646,7 +651,7 @@ func init() {
 			e, _, _, playlists := LiveDirF(liveRootDir, qref)
 			if e != nil {
 				w.WriteHeader(http.StatusBadRequest)
-				flog.I("路径解码失败", qref, pe.ErrorFormat(e, pe.ErrActionInLineFunc))
+				flog.I(qref, pe.ErrorFormat(e, pe.ErrActionInLineFunc))
 				return
 			}
 
@@ -1132,8 +1137,12 @@ func init() {
 						defer func(ts time.Time) {
 							flog.T(F.GetRemoteIp(r), `断开录播`, time.Since(ts))
 						}(time.Now())
-						sst, sdur, skipHeader := parseDuration(playlist.Lives[0].StartT)+st, parseDuration(playlist.Lives[len(playlist.Lives)-1].Dur), false
-						nodur := dur == 0
+
+						nodur, sst, sdur, skipHeader := dur == 0, playlist.Lives[0].actStartT+st, playlist.Dur-st, false
+						if sdur <= 0 {
+							w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+							return
+						}
 						for i := 0; !pctx.Done(rctx) && i < len(playlist.Lives) && (nodur || dur > 0); i++ {
 							if fi, e := videoInfo.Get.Run(context.Background(), dir+"/"+playlist.Lives[i].LiveDir); e != nil {
 								flog.W(`读取节目单元数据失败`, dir+"/"+playlist.Lives[i].LiveDir, e)
@@ -1143,11 +1152,14 @@ func init() {
 								sst -= fi.Dur
 								continue
 							} else {
-								if i == len(playlist.Lives)-1 && !nodur && sdur != 0 {
+								if !nodur {
 									dur = min(dur, sdur)
+								} else {
+									dur = sdur
 								}
 								readFile(rctx, w, dir+"/", playlist.Lives[i].LiveDir+"/", sst, dur, skipHeader, &rangeHeaderNum)
 								skipHeader = true
+								sdur -= (fi.Dur - sst)
 								if !nodur {
 									dur -= (fi.Dur - sst)
 								}
@@ -1248,14 +1260,14 @@ func init() {
 								return
 							}
 							for i, live := range playlist.Lives {
-								st, dur := parseDuration(live.StartT), parseDuration(live.Dur)
+								st, dur := live.actStartT, live.actDur
 								// 列表中间的必须填入时长，如未填入，尝试从元数据中获取
 								if dur == 0 && i < len(playlist.Lives)-1 {
 									if fi, e := videoInfo.Get.Run(context.Background(), dir+"/"+live.LiveDir); e != nil {
 										flog.W(`读取节目单元数据失败`, dir+"/"+live.LiveDir, e)
 										return
 									} else {
-										dur = fi.Dur
+										dur = fi.Dur - st
 									}
 								}
 								if e := reg(dir+"/"+live.LiveDir+"/0.csv", st, dur); e != nil {
@@ -1396,17 +1408,44 @@ func LiveDirF(liveRootDir, qref string) (e error, hasLivsJson bool, dir string, 
 					return
 				}
 				for _, info := range ps.Range(refs) {
+					infoSt, infoEt := parseDuration(info.St), parseDuration(info.Et)
+
 					for j, live := range ps.Range(info.Lives) {
-						fi, e := videoInfo.Get.Run(context.Background(), dir+"/"+live.LiveDir)
-						if e != nil {
-							flog.W(`读取节目单元数据失败`, dir+"/"+live.LiveDir, e)
-							break
+						fi, err := videoInfo.Get.Run(context.Background(), dir+"/"+live.LiveDir)
+						if err != nil {
+							flog.W(`读取节目单元数据失败`, dir+"/"+live.LiveDir, err)
+							e = pe.Join(ActLiveDirF.ErrPlayInfoRead, err)
+							return
 						}
 
+						// 计算节目单及每项都时长
 						st, dur := parseDuration(live.StartT), parseDuration(live.Dur)
-						live.infoDur = fi.Dur - st
-						if dur > 0 {
-							live.infoDur = min(live.infoDur, dur)
+						live.infoDur = fi.Dur
+						if j == 0 {
+							live.infoDur -= st + infoSt
+							if live.infoDur <= 0 {
+								err := fmt.Errorf("节目单起始超过第一个视频时长 %v 需要移除多余的首段视频", dir+"/"+live.LiveDir)
+								flog.W(err)
+								e = pe.Join(ActLiveDirF.ErrPlaylistParse, err)
+								return
+							}
+							live.actStartT = st + infoSt
+							info.actSt = st + infoSt
+						}
+						if j == len(info.Lives)-1 {
+							if dur > 0 {
+								live.infoDur = min(live.infoDur, dur)
+							}
+							if infoEt > 0 {
+								live.infoDur = min(live.infoDur, infoEt-info.Dur-info.actSt)
+							}
+							if live.infoDur <= 0 {
+								err := fmt.Errorf("节目单终止少于最后一个视频时长 %v 需要移除多余的末段视频", dir+"/"+live.LiveDir)
+								flog.W(err)
+								e = pe.Join(ActLiveDirF.ErrPlaylistParse, err)
+								return
+							}
+							live.actDur = live.infoDur
 						}
 						info.Dur += live.infoDur
 
@@ -1430,7 +1469,7 @@ func LiveDirF(liveRootDir, qref string) (e error, hasLivsJson bool, dir string, 
 						}
 						if j == 0 {
 							sts, _ := time.Parse(time.DateTime, fi.StartT)
-							sts = sts.Add(st)
+							sts = sts.Add(st).Add(infoSt)
 							info.StartT = sts.Format(time.DateTime)
 							info.StartTS = sts.Unix()
 							info.StartLiveT = fi.StartLiveT
@@ -1449,16 +1488,22 @@ func LiveDirF(liveRootDir, qref string) (e error, hasLivsJson bool, dir string, 
 						info.EndT = end.Format(time.DateTime)
 						info.EndTS = end.Unix()
 						// }
-						sst, sdur := int(st.Minutes()), int(dur.Minutes())
-						if sst < 0 {
-							sst = 0
-						} else if sst > len(fi.OnlinesPerMin) {
-							sst = len(fi.OnlinesPerMin)
+
+						// 处理OnlinesPerMin
+						var (
+							sst  int
+							sdur int = len(fi.OnlinesPerMin)
+						)
+						if j == 0 {
+							sst = min(max(int(live.actStartT.Minutes()), 0), len(fi.OnlinesPerMin))
 						}
-						if sdur <= 0 {
-							sdur = len(fi.OnlinesPerMin)
-						} else if sdur > len(fi.OnlinesPerMin) {
-							sdur = len(fi.OnlinesPerMin)
+						if j == len(info.Lives)-1 {
+							if d := live.actDur; d > 0 {
+								sdur = min(sst+int((d+time.Minute-1)/time.Minute), len(fi.OnlinesPerMin))
+							}
+						}
+						if sst > sdur {
+							sst = sdur
 						}
 						info.OnlinesPerMin = append(info.OnlinesPerMin, fi.OnlinesPerMin[sst:sdur]...)
 					}
@@ -1529,16 +1574,42 @@ func LiveDirF(liveRootDir, qref string) (e error, hasLivsJson bool, dir string, 
 				e = pe.Join(ActLiveDirF.ErrPlaylistParse, err)
 				return
 			}
+
+			infoSt, infoEt := parseDuration(refs[0].St), parseDuration(refs[0].Et)
 			for j, live := range ps.Range(refs[0].Lives) {
 				fi, err := videoInfo.Get.Run(context.Background(), dir+"/"+live.LiveDir)
 				if err != nil {
 					flog.W(`读取节目单元数据失败`, dir+"/"+live.LiveDir, err)
+					e = pe.Join(ActLiveDirF.ErrPlayInfoRead, err)
 					return
 				}
 				st, dur := parseDuration(live.StartT), parseDuration(live.Dur)
-				live.infoDur = fi.Dur - st
-				if dur > 0 {
-					live.infoDur = min(live.infoDur, dur)
+				live.infoDur = fi.Dur
+				if j == 0 {
+					live.infoDur -= st + infoSt
+					if live.infoDur <= 0 {
+						err := fmt.Errorf("节目单起始超过第一个视频时长 %v 需要移除多余的首段视频", dir+"/"+live.LiveDir)
+						flog.W(err)
+						e = pe.Join(ActLiveDirF.ErrPlaylistParse, err)
+						return
+					}
+					live.actStartT = st + infoSt
+					refs[0].actSt = st + infoSt
+				}
+				if j == len(refs[0].Lives)-1 {
+					if dur > 0 {
+						live.infoDur = min(live.infoDur, dur)
+					}
+					if infoEt > 0 {
+						live.infoDur = min(live.infoDur, infoEt-refs[0].Dur-refs[0].actSt)
+					}
+					if live.infoDur <= 0 {
+						err := fmt.Errorf("节目单终止少于最后一个视频时长 %v 需要移除多余的末段视频", dir+"/"+live.LiveDir)
+						flog.W(err)
+						e = pe.Join(ActLiveDirF.ErrPlaylistParse, err)
+						return
+					}
+					live.actDur = live.infoDur
 				}
 				refs[0].Dur += live.infoDur
 				// 根据cut 的 LiveDir 重新计算开始时刻
@@ -1561,7 +1632,7 @@ func LiveDirF(liveRootDir, qref string) (e error, hasLivsJson bool, dir string, 
 				}
 				if j == 0 {
 					sts, _ := time.Parse(time.DateTime, fi.StartT)
-					sts = sts.Add(st)
+					sts = sts.Add(st).Add(infoSt)
 					refs[0].StartT = sts.Format(time.DateTime)
 					refs[0].StartTS = sts.Unix()
 					refs[0].StartLiveT = fi.StartLiveT
@@ -1578,16 +1649,21 @@ func LiveDirF(liveRootDir, qref string) (e error, hasLivsJson bool, dir string, 
 				}()
 				refs[0].EndT = end.Format(time.DateTime)
 				refs[0].EndTS = end.Unix()
-				sst, sdur := int(st.Minutes()), int(dur.Minutes())
-				if sst < 0 {
-					sst = 0
-				} else if sst > len(fi.OnlinesPerMin) {
-					sst = len(fi.OnlinesPerMin)
+				// 处理OnlinesPerMin
+				var (
+					sst  int
+					sdur int = len(fi.OnlinesPerMin)
+				)
+				if j == 0 {
+					sst = min(max(int(live.actStartT.Minutes()), 0), len(fi.OnlinesPerMin))
 				}
-				if sdur <= 0 {
-					sdur = len(fi.OnlinesPerMin)
-				} else if sdur > len(fi.OnlinesPerMin) {
-					sdur = len(fi.OnlinesPerMin)
+				if j == len(refs[0].Lives)-1 {
+					if d := live.actDur; d > 0 {
+						sdur = min(sst+int((d+time.Minute-1)/time.Minute), len(fi.OnlinesPerMin))
+					}
+				}
+				if sst > sdur {
+					sst = sdur
 				}
 				refs[0].OnlinesPerMin = append(refs[0].OnlinesPerMin, fi.OnlinesPerMin[sst:sdur]...)
 			}
